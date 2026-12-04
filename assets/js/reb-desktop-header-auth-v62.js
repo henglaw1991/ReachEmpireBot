@@ -29,7 +29,12 @@
       normalized !== 'false' && normalized.indexOf('pending-') !== 0);
   }
 
+  function pendingIdentity() {
+    var core=window.REBClientCore;
+    return core && core.pendingNavigationIdentity ? core.pendingNavigationIdentity() : null;
+  }
   function userName() {
+    var pending=pendingIdentity(); if(pending) return pending.username;
     var data = {};
     try { data = JSON.parse(localStorage.getItem(USER_KEY) || '{}') || {}; } catch (error) {}
     var profile = data.profile || {};
@@ -38,11 +43,15 @@
 
   function authAreas() {
     if (!isDesktop()) return [];
-    return Array.prototype.slice.call(document.querySelectorAll('.reb-v62-header .reb-v62-auth'));
+    return Array.prototype.slice.call(document.querySelectorAll('.reb-v62-header .reb-v62-auth, .reb-v35-auth'));
   }
 
   function clearSession() {
     try {
+      if(window.REBClientCore && window.REBClientCore.clearSession) window.REBClientCore.clearSession();
+      localStorage.removeItem('REB_SIGNUP_DISPLAY_V32');
+      sessionStorage.removeItem('REB_SIGNUP_RECEIPT_V30');
+      sessionStorage.removeItem('REB_APPROVAL_LOGIN_V38');
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(USER_KEY);
       localStorage.removeItem('REB_CLIENT_LAST_STATUS');
@@ -73,7 +82,7 @@
     /* Local logout must happen immediately; backend logout is best effort. */
     clearSession();
     try {
-      if (currentToken) {
+      if (currentToken && !/^pending-/i.test(currentToken)) {
         fetch(API_BASE + '/api/mobile/logout', {
           method: 'POST',
           headers: { Authorization: 'Bearer ' + currentToken },
@@ -111,6 +120,10 @@
   }
 
   function renderArea(area, signedIn) {
+    var signature=(signedIn?'account:'+userName():'guest');
+    if(area.dataset.rebAuthSignature===signature && area.querySelectorAll('[data-auth-action]').length===2 && !area.querySelector('.reb-pending-global-v42')) return;
+    area.dataset.rebAuthSignature=signature;
+    area.classList.remove('reb-pending-global-host-v42');
     while (area.firstChild) area.removeChild(area.firstChild);
     area.classList.toggle('reb-auth-logged-in', signedIn);
 
@@ -132,10 +145,11 @@
     if (rendering || loggingOut || !isDesktop()) return;
     rendering = true;
     try {
-      var signedIn = hasValidSession();
+      var live = hasValidSession();
+      var signedIn = live || !!pendingIdentity();
       authAreas().forEach(function (area) { renderArea(area, signedIn); });
-      document.documentElement.classList.toggle('reb-client-logged-in', signedIn);
-      document.documentElement.classList.toggle('reb-client-logged-out', !signedIn);
+      document.documentElement.classList.toggle('reb-client-logged-in', live);
+      document.documentElement.classList.toggle('reb-client-logged-out', !live);
     } finally {
       rendering = false;
     }
@@ -159,9 +173,12 @@
     window.addEventListener('focus', render);
     document.addEventListener('click', captureLogout, true);
     window.addEventListener('storage', function (event) {
-      if (event.key === TOKEN_KEY || event.key === USER_KEY || event.key === 'REB_CLIENT_PENDING_SIGNUP') render();
+      if (event.key === TOKEN_KEY || event.key === USER_KEY || event.key === 'REB_CLIENT_PENDING_SIGNUP' || event.key === 'REB_SIGNUP_DISPLAY_V32' || event.key === null) render();
     });
     window.addEventListener('reb:auth-changed', render);
+    window.addEventListener('reb:header-mounted', render);
+    window.addEventListener('resize', render);
+    new MutationObserver(function(){if(pendingIdentity()) render();}).observe(document.body,{childList:true,subtree:true});
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden) render();
     });

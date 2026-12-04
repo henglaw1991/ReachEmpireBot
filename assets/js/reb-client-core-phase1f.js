@@ -56,6 +56,17 @@
   function hasPendingSession() {
     return Boolean(pendingToken() || (!rawToken() && String((jsonGet(KEYS.pending,{})||{}).status||'').toLowerCase()==='pending'));
   }
+  function pendingNavigationIdentity() {
+    if (liveToken()) return null;
+    var p = jsonGet(KEYS.pending, {}), r = jsonGet('REB_SIGNUP_DISPLAY_V32', {});
+    var id = String(p.request_id || p.signup_request_id || r.request_id || '');
+    var name = String(p.username || r.username || '').trim();
+    if (!/^\d+$/.test(id) || !name) return null;
+    if (pendingToken() && pendingToken().toLowerCase() !== ('pending-'+id).toLowerCase()) return null;
+    if (p.username && r.username && String(p.username).toLowerCase() !== String(r.username).toLowerCase()) return null;
+    if (hasPendingSession() || (!rawToken() && /^[A-Za-z0-9_-]{64}$/.test(r.pending_token || ''))) return {username:name,request_id:id};
+    return null;
+  }
   function user() { return jsonGet(KEYS.user,{}); }
   function pendingUser() { return jsonGet(KEYS.pending,{}); }
   function lastStatus() { return jsonGet(KEYS.status,{}); }
@@ -101,7 +112,8 @@
     if(userValue) set(KEYS.user,JSON.stringify(userValue));
     if(statusValue) set(KEYS.status,JSON.stringify(statusValue));
     // A successful real login/approval must not remain blocked by stale pending signup state.
-    remove(KEYS.pending);
+    remove(KEYS.pending); remove('REB_SIGNUP_DISPLAY_V32');
+    try { window.sessionStorage.removeItem('REB_SIGNUP_RECEIPT_V30'); window.sessionStorage.removeItem('REB_APPROVAL_LOGIN_V38'); } catch(_e) {}
     emit('reb:auth-changed',{state:'authenticated'});
   }
   function savePendingSession(tokenValue,pendingValue,userValue,statusValue) {
@@ -118,7 +130,10 @@
     remove(KEYS.token);
     remove(KEYS.user);
     remove(KEYS.status);
-    if(!options.keepPending) remove(KEYS.pending);
+    if(!options.keepPending) {
+      remove(KEYS.pending); remove('REB_SIGNUP_DISPLAY_V32');
+      try { window.sessionStorage.removeItem('REB_SIGNUP_RECEIPT_V30'); window.sessionStorage.removeItem('REB_APPROVAL_LOGIN_V38'); } catch(_e) {}
+    }
     emit('reb:auth-changed',{state:'logged_out'});
   }
   function authHeaders(extra,options) {
@@ -232,7 +247,7 @@
     version:'20260917-phase1f', DEFAULT_API:DEFAULT_API, KEYS:KEYS,
     apiBase:apiBase, rawToken:rawToken, liveToken:liveToken, pendingToken:pendingToken,
     isPendingToken:isPendingToken, hasLiveSession:hasLiveSession, hasPendingSession:hasPendingSession,
-    user:user, pendingUser:pendingUser, lastStatus:lastStatus, displayName:displayName,
+    pendingNavigationIdentity:pendingNavigationIdentity, user:user, pendingUser:pendingUser, lastStatus:lastStatus, displayName:displayName,
     machineId:machineId, authHeaders:authHeaders, saveSession:saveSession,
     savePendingSession:savePendingSession, clearSession:clearSession,
     extractToken:extractToken, request:request, json:json, emit:emit
@@ -286,17 +301,17 @@
   }
   function render() {
     if (!document.body || authPage || dashboard) return;
-    const r = receipt(); const pending = r && !realToken();
+    const r = core()?.pendingNavigationIdentity?.(); const pending = !!r;
     if (!pending) {
       document.querySelectorAll('.reb-pending-global-v42').forEach(e => e.remove());
       document.querySelectorAll('.reb-pending-global-host-v42').forEach(e => e.classList.remove('reb-pending-global-host-v42'));
       return;
     }
     style();
-    const hosts = document.querySelectorAll('.reb-v62-auth, .reb-top .reb-login, .reb-top .reb-actions, .main-header .header-top .option-block');
+    const hosts = document.querySelectorAll('.reb-top .reb-login, .reb-top .reb-actions, .main-header .header-top .option-block');
     // Prefer the desktop safe header; other header families are fallbacks.
-    const primary = document.querySelector('.reb-v62-auth');
-    const targets = primary ? [primary, ...Array.from(hosts).filter(e => e !== primary && !primary.contains(e) && !e.contains(primary))] : Array.from(hosts);
+    const primary = document.querySelector('.reb-v62-auth, .reb-v35-auth');
+    const targets = Array.from(hosts).filter(e => !e.closest('.reb-v62-auth,.reb-v35-auth') && !e.querySelector('.reb-v62-auth,.reb-v35-auth')); 
     for (const host of targets) {
       if (!host.matches('.reb-v62-auth') && !host.querySelector('a[href*="/signup"],a[href*="/login"],.reb-session-account,.reb-session-logout,.reb-pending-global-v42')) continue;
       if (host.closest('.reb-pending-global-host-v42') && !host.classList.contains('reb-pending-global-host-v42')) continue;
@@ -306,7 +321,7 @@
         box = document.createElement('span'); box.className = 'reb-pending-global-v42';
         const a = document.createElement('a'); a.href = '/dashboard/'; a.title = 'Pending Approval — Trading Dashboard';
         const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Log Out';
-        b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); const x = receipt(); if (x) exit(x, false); });
+        b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (core()?.pendingNavigationIdentity?.()) { core().clearSession(); location.replace('/login/'); } });
         box.append(a,b); host.appendChild(box);
       }
       if (box.firstElementChild.textContent !== r.username) box.firstElementChild.textContent = r.username;
