@@ -28,8 +28,40 @@ async function check(f){var t=token();if(!t||/^pending-/i.test(t))return pending
 var here=feature(location.href),busy=false,grantedToken='';
 function ready(){return document.body?Promise.resolve():new Promise(r=>document.addEventListener('DOMContentLoaded',r,{once:true}));}
 function back(){location.assign('/dashboard/');}
-function support(f){var msg='Hello REB Support! I would like to request access to '+labels[f]+'.';var launcher=document.querySelector('.reb-customer-chat-launcher');if(launcher){launcher.click();}else{location.assign('/customer-service.html');return;} // No unverified chat composer API; offer copy instead of auto-send.
-var n=document.createElement('div');n.className='reb-access-copy';var b=document.createElement('button');b.textContent='Copy access request';b.onclick=async()=>{try{await navigator.clipboard.writeText(msg);b.textContent='Copied';}catch(e){window.prompt('Copy this request:',msg);}};var x=document.createElement('button');x.textContent='×';x.setAttribute('aria-label','Close');x.onclick=()=>{n.remove();if(here)show(f,'permission',()=>location.reload());};n.append(b,x);if(here){var go=document.createElement('button');go.textContent='Back to Dashboard';go.onclick=back;n.append(go);}document.body.append(n);}
+// Open the actual unified Floating Chat support conversation; never navigate to the blank legacy page.
+var supportOpening=false;
+async function support(f){
+ if(supportOpening)return;
+ supportOpening=true;
+ try{
+  var c=window.REBClientCore;
+  if(c&&c.hasLiveSession&&!c.hasLiveSession()){
+   window.alert('Customer Support chat is available after your account is approved.');return;
+  }
+  for(var attempt=0;attempt<40;attempt++){
+   var panel=document.querySelector('.reb-hc-social-mini-panel');
+   var launcher=document.querySelector('.reb-hc-social-mini-launcher');
+   if(panel&&launcher){
+    if(!panel.classList.contains('open'))launcher.click();
+    var thread=panel.querySelector('.reb-hc-mini-thread-view');
+    var title=panel.querySelector('.reb-hc-mini-thread-title strong');
+    if(thread&&!thread.hidden){
+     if(title&&title.textContent.trim()==='REB Customer Support')return;
+     var backButton=panel.querySelector('[data-mini-back]');if(backButton)backButton.click();
+    }
+    var search=panel.querySelector('.reb-hc-mini-search input');
+    if(search&&search.value){search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));}
+    var rows=panel.querySelectorAll('.reb-hc-mini-conv');
+    for(var i=0;i<rows.length;i++){
+     var name=rows[i].querySelector('.reb-hc-mini-conv-copy strong');
+     if(name&&name.textContent.trim()==='REB Customer Support'&&rows[i].querySelector('.reb-hc-mini-avatar.support')){rows[i].click();return;}
+    }
+   }
+   await new Promise(resolve=>setTimeout(resolve,150));
+  }
+  window.alert('Customer Support chat is not ready. Please try again using the floating chat button.');
+ }finally{supportOpening=false;}
+}
 async function show(f,s,retry){await ready();window.REBAccessPopup.show(f,s,{login:()=>location.assign('/login/'),retry:retry,support:()=>support(f),close:here?back:undefined});}
 async function enter(f){var s=await check(f);if(s==='allowed'){grantedToken=token();document.documentElement.removeAttribute('data-reb-feature-locked');return true;}await show(f,s,()=>location.reload());return false;}
 window.REBFeatureAccess={check,enter};
