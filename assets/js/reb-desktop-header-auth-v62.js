@@ -31,6 +31,13 @@
 
   function pendingIdentity() {
     var core=window.REBClientCore;
+    if(core && core.liveToken && core.liveToken()) return null;
+    var t=storedToken(); if(t && !/^pending-/i.test(t) && hasValidSession()) return null;
+    // Same receipt contract as dashboard; works even if core has not loaded yet.
+    try {
+      var r=JSON.parse(localStorage.getItem('REB_SIGNUP_DISPLAY_V32')||'null');
+      if(r && /^\d+$/.test(String(r.request_id||'')) && Number(r.created_at)>0 && typeof r.username==='string' && r.username.trim() && (!t || !/^pending-/i.test(t) || t.toLowerCase()===('pending-'+r.request_id).toLowerCase())) return {username:r.username.trim(),request_id:String(r.request_id)};
+    } catch(e){}
     return core && core.pendingNavigationIdentity ? core.pendingNavigationIdentity() : null;
   }
   function userName() {
@@ -120,12 +127,13 @@
   }
 
   function renderArea(area, signedIn) {
-    var signature=(signedIn?'account:'+userName():'guest');
+    var signature=(signedIn?'account:'+userName()+':'+(pendingIdentity()?'pending':'live'):'guest');
     if(area.dataset.rebAuthSignature===signature && area.querySelectorAll('[data-auth-action]').length===2 && !area.querySelector('.reb-pending-global-v42')) return;
     area.dataset.rebAuthSignature=signature;
     area.classList.remove('reb-pending-global-host-v42');
     while (area.firstChild) area.removeChild(area.firstChild);
     area.classList.toggle('reb-auth-logged-in', signedIn);
+    area.classList.toggle('reb-auth-pending', !!pendingIdentity());
 
     if (signedIn) {
       area.appendChild(makeLink(userName(), '/dashboard/',
@@ -167,6 +175,9 @@
   }
 
   function start() {
+    var style=document.createElement('style');style.id='reb-pending-header-v44';
+    style.textContent='.reb-auth-pending > a.reb-session-account,.reb-auth-pending > a.reb-session-logout{display:inline-flex!important;align-items:center!important;visibility:visible!important;opacity:1!important}.reb-auth-pending > a[data-auth-action="signup"],.reb-auth-pending > a[data-auth-action="login"]{display:none!important}';
+    if(!document.getElementById(style.id))document.head.appendChild(style);
     render();
     window.addEventListener('load', render, { once: true });
     window.addEventListener('pageshow', render);

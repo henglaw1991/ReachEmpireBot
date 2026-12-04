@@ -56,15 +56,16 @@
   function hasPendingSession() {
     return Boolean(pendingToken() || (!rawToken() && String((jsonGet(KEYS.pending,{})||{}).status||'').toLowerCase()==='pending'));
   }
+  // Navigation only: use the same receipt as Dashboard, never as a live bearer.
   function pendingNavigationIdentity() {
     if (liveToken()) return null;
-    var p = jsonGet(KEYS.pending, {}), r = jsonGet('REB_SIGNUP_DISPLAY_V32', {});
-    var id = String(p.request_id || p.signup_request_id || r.request_id || '');
-    var name = String(p.username || r.username || '').trim();
-    if (!/^\d+$/.test(id) || !name) return null;
-    if (pendingToken() && pendingToken().toLowerCase() !== ('pending-'+id).toLowerCase()) return null;
-    if (p.username && r.username && String(p.username).toLowerCase() !== String(r.username).toLowerCase()) return null;
-    if (hasPendingSession() || (!rawToken() && /^[A-Za-z0-9_-]{64}$/.test(r.pending_token || ''))) return {username:name,request_id:id};
+    var r=jsonGet('REB_SIGNUP_DISPLAY_V32',{}), p=jsonGet(KEYS.pending,{});
+    var validReceipt=/^\d+$/.test(String(r.request_id||'')) && Number(r.created_at)>0 && typeof r.username==='string' && r.username.trim();
+    var id=String(validReceipt?r.request_id:(p.request_id||p.signup_request_id||''));
+    var name=String(validReceipt?r.username:(p.username||'')).trim();
+    if (!/^\d+$/.test(id)||!name) return null;
+    if (pendingToken() && pendingToken().toLowerCase()!==('pending-'+id).toLowerCase()) return null;
+    if (validReceipt || (hasPendingSession() && String(p.status||'').toLowerCase()==='pending')) return {username:name,request_id:id};
     return null;
   }
   function user() { return jsonGet(KEYS.user,{}); }
@@ -204,7 +205,7 @@
       try { text=await response.text(); } catch(_e) {}
       var data={};
       if(text) { try { data=JSON.parse(text); } catch(_e) { data={message:text.slice(0,300)}; } }
-      if(response.status===401) emit('reb:auth-invalid',{path:path,status:401});
+      if(response.status===401 && liveToken()) emit('reb:auth-invalid',{path:path,status:401});
       return {response:response,data:data,text:text,url:url};
     } finally { if(timer) clearTimeout(timer); }
   }
@@ -244,7 +245,7 @@
   if(initialRaw && !isPendingToken(initialRaw)) remove(KEYS.pending);
 
   var core={
-    version:'20260917-phase1f', DEFAULT_API:DEFAULT_API, KEYS:KEYS,
+    version:'20260917-phase1f', pendingRevision:'V4.4', DEFAULT_API:DEFAULT_API, KEYS:KEYS,
     apiBase:apiBase, rawToken:rawToken, liveToken:liveToken, pendingToken:pendingToken,
     isPendingToken:isPendingToken, hasLiveSession:hasLiveSession, hasPendingSession:hasPendingSession,
     pendingNavigationIdentity:pendingNavigationIdentity, user:user, pendingUser:pendingUser, lastStatus:lastStatus, displayName:displayName,
