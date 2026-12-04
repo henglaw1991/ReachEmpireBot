@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const root = process.cwd();
-const names = ['reb-client-core-phase1f','reb-desktop-header-auth-v62','reb-global-home-header-v35','reb-global-mobile-footer-d20f57'];
+const names = ['reb-client-core-phase1f','reb-desktop-header-auth-v62','reb-global-home-header-v35','reb-global-mobile-footer-d20f57','reb-client-access-enforcement-v1'];
 const skip = new Set(['node_modules','vendor','backups','backup','dist']);
 const hashes = new Map(names.map(n=>[n+'.js',crypto.createHash('sha256').update(fs.readFileSync(path.join(root,'assets/js',n+'.js'))).digest('hex').slice(0,16)]));
 const pattern = /(<script\b(?:[^>"']|"[^"]*"|'[^']*')*?\s+src\s*=\s*)(["'])([^"']+)\2/gi;
@@ -39,4 +39,3 @@ walk(root);
 if(!refs)throw Error('No shared session script references found; check project root.');
 console.log(`REB session assets: ${refs} references, ${changed}/${pages} HTML files updated.`);
 if(missing.length)console.log('Pages without matching shared scripts (not modified): '+missing.join(', '));
-
